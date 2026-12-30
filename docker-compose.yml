@@ -1,0 +1,69 @@
+name: ateliers-michel
+
+# Variables communes au chargement et à l'application.
+# Les valeurs par défaut permettent de démarrer avec un .env qui ne contient que la clé Mistral.
+x-environnement: &environnement
+  MISTRAL_API_KEY: ${MISTRAL_API_KEY:-}
+  MISTRAL_MODEL: ${MISTRAL_MODEL:-mistral-small-latest}
+  NEO4J_URI: bolt://neo4j:7687
+  NEO4J_USER: ${NEO4J_USER:-neo4j}
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD:-ateliers-michel}
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_DB: ${POSTGRES_DB:-ateliers}
+  POSTGRES_USER: ${POSTGRES_USER:-ateliers}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ateliers-michel}
+  SMTP_HOST: mailpit
+  SMTP_PORT: 1025
+  TZ: Europe/Paris
+
+services:
+  neo4j:
+    image: neo4j:5
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:-ateliers-michel}
+    ports: ["7474:7474", "7687:7687"]
+    volumes: [neo4j_data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:7474 || exit 1"]
+      interval: 5s
+      retries: 30
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ateliers}
+      POSTGRES_USER: ${POSTGRES_USER:-ateliers}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ateliers-michel}
+    ports: ["${POSTGRES_PORT:-5432}:5432"]
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 30
+
+  mailpit:
+    image: axllent/mailpit
+    ports: ["1025:1025", "8025:8025"]
+
+  loader:
+    build: .
+    command: python -m loader
+    environment: *environnement
+    volumes: ["./data:/projet/data:ro"]
+    depends_on:
+      neo4j: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+
+  api:
+    build: .
+    environment: *environnement
+    ports: ["8000:8000"]
+    volumes: ["./data:/projet/data:ro"]
+    depends_on:
+      loader: { condition: service_completed_successfully }
+      mailpit: { condition: service_started }
+
+volumes:
+  neo4j_data:
+  postgres_data:
