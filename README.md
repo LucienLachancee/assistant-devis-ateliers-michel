@@ -69,7 +69,28 @@ La réponse est un JSON imposé par le modèle Pydantic `Fiche` (`app/schemas.py
 - L'âge du logement est calculé en Python à partir de l'année de construction.
 - Si le JSON est invalide, une seule nouvelle tentative est faite, puis une erreur claire est renvoyée.
 
-Cette étape n'est pas encore reliée à l'application web. Elle demande un compte Mistral avec un budget API actif
+## Pipeline devis : règles et calcul
+
+1. `cypher/regles_produit.cypher` : pour chaque ligne, le graphe remonte les catégories du produit, écarte les
+   règles dont une condition manque (seuil, âge du logement, usage) et garde la plus prioritaire.
+   Il renvoie aussi les contraintes de pose et l'état de l'accord fournisseur.
+2. `cypher/majorations_chantier.cypher` : les majorations déclenchées par le chantier.
+3. `app/calcul.py` : le prix, en `Decimal`, sans LLM.
+
+```
+fourniture = quantité × prix de vente
+pose       = quantité × heures × taux horaire × (1 + somme des majorations)
+```
+
+La TVA est calculée par ligne puis ventilée par taux.
+
+### Pourquoi 20 % pour un logement récent ou un local professionnel ?
+
+`TVA-NEUF-AGENC-06` est accrochée à la racine « Menuiserie », avec la priorité la plus faible et sans condition d'âge ;
+elle admet tous les usages. Les règles à 5,5 % et 10 % exigent une habitation de plus de 2 ans. Si le logement est récent
+ou le local professionnel, elles sont écartées et il ne reste que celle à 20 % : aucun cas particulier dans la requête.
+
+Ces étapes ne sont pas encore reliées à l'application web. L'extraction demande un compte Mistral avec un budget API actif
 (sinon l'API répond « 402 »).
 
 ## Tests
@@ -91,3 +112,10 @@ uv run pytest
 - La mention « doublon ? » de Bruno ne suffit pas à marquer un doublon : seul un numéro déjà vu compte.
 - Le champ `acces_difficile` complète le chantier : dans le référentiel, la majoration `MAJ-CHNT-ACCES-08`
   vise l'étage sans ascenseur **ou** un accès difficile (cas de la note 01).
+- Les majorations s'additionnent (25 % + 15 % = 40 %) et portent sur la pose de toutes les lignes du chantier.
+- Une condition inconnue (âge, usage) ne donne jamais droit à une TVA réduite : 20 % par prudence, avec une alerte.
+- « Plus de 2 ans » est strict : l'âge est calculé en années entières, un logement de 2 ans reste à 20 %.
+- Une ligne hors catalogue n'a ni prix ni TVA : Bruno doit les saisir.
+- Les prix sont ceux des dimensions standard ; une autre dimension déclenche l'alerte « prix à vérifier ».
+- La règle `RGE-FEN-01` demande aussi Sw ≥ 0,3, mais Sw est absent du catalogue : il n'est pas vérifié.
+- Les accords fournisseurs en cours finissent le 31/12/2026. Après cette date, l'assistant les signale tous expirés.
