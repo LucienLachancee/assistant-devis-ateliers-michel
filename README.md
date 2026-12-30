@@ -59,6 +59,19 @@ Résultat du dernier passage : 101 lignes lues, 3 lignes vides supprimées, 0 re
 dont 3 doublons ; 53 numéros corrigés, 76 dates et 59 montants convertis depuis du texte,
 23 statuts vides classés `inconnu`.
 
+## Pipeline devis : extraction des notes
+
+`app/extraction.py` envoie les notes et le catalogue (lu dans Neo4j) à Mistral, en un seul appel.
+La réponse est un JSON imposé par le modèle Pydantic `Fiche` (`app/schemas.py`).
+
+- Une information absente vaut `null` et apparaît dans `champs_manquants` ; une ambiguïté va dans `doutes`.
+- Une référence absente du graphe est remplacée par `null`.
+- L'âge du logement est calculé en Python à partir de l'année de construction.
+- Si le JSON est invalide, une seule nouvelle tentative est faite, puis une erreur claire est renvoyée.
+
+Cette étape n'est pas encore reliée à l'application web. Elle demande un compte Mistral avec un budget API actif
+(sinon l'API répond « 402 »).
+
 ## Tests
 
 ```bash
@@ -76,3 +89,5 @@ uv run pytest
   dans `statut_brut` : l'hypothèse est à confirmer avec Bruno.
 - Le sujet annonce des dates en dix formats ; le fichier en contient quatre, tous pris en charge.
 - La mention « doublon ? » de Bruno ne suffit pas à marquer un doublon : seul un numéro déjà vu compte.
+- Le champ `acces_difficile` complète le chantier : dans le référentiel, la majoration `MAJ-CHNT-ACCES-08`
+  vise l'étage sans ascenseur **ou** un accès difficile (cas de la note 01).
