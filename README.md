@@ -5,7 +5,8 @@ menuisier RGE près d'Angers, en devis prêt à envoyer. Toutes les données son
 
 ## État actuel
 
-Au démarrage, le service `loader` charge le référentiel Excel dans le graphe Neo4j.
+Au démarrage, le service `loader` charge le référentiel Excel dans le graphe Neo4j
+et le suivi des devis de Bruno, nettoyé, dans PostgreSQL.
 L'application web ne répond pour l'instant que sur `/api/sante`.
 
 ## Lancement
@@ -40,6 +41,24 @@ Le chargement peut être relancé sans créer de doublon : les nœuds sont fusio
 
 Une règle est rattachée à une catégorie ; les produits situés plus bas dans la hiérarchie en héritent.
 
+## Pipeline de chargement : suivi des devis → PostgreSQL
+
+`loader/suivi_devis.py` nettoie le suivi 2026 de Bruno et remplit la table `devis_historique`.
+Le schéma complet est dans `sql/schema.sql`.
+
+| Donnée | Nettoyage |
+|---|---|
+| Numéro | `D2`, `2026/7`, `D2026-001` → `D2026-007` |
+| Date | date Excel, `17/02/2026`, `17-10-26`, `11/10` (2026 par défaut) → date |
+| Montant | `"8 330€"` → `8330` |
+| Statut | `SIGNE`, `signé`, `ok` → `signe` ; `relancé 2x` → `relance` ; vide → `inconnu` |
+| Client | noms en capitales remis en forme |
+| Doublons | marqués par `est_doublon`, jamais supprimés |
+
+Résultat du dernier passage : 101 lignes lues, 3 lignes vides supprimées, 0 rejetée, 98 chargées,
+dont 3 doublons ; 53 numéros corrigés, 76 dates et 59 montants convertis depuis du texte,
+23 statuts vides classés `inconnu`.
+
 ## Tests
 
 ```bash
@@ -53,3 +72,7 @@ uv run pytest
 - La TVA de 5,5 % indiquée sur les majorations de chantier est ignorée : une majoration suit la TVA de la ligne.
 - La hiérarchie des catégories, les conditions des règles et les produits qui demandent un électricien
   ne sont pas dans l'Excel : ils sont définis dans `loader/configuration.py`.
+- Le statut `ok` est compris comme « le client a donné son accord », donc `signe`. La valeur d'origine reste
+  dans `statut_brut` : l'hypothèse est à confirmer avec Bruno.
+- Le sujet annonce des dates en dix formats ; le fichier en contient quatre, tous pris en charge.
+- La mention « doublon ? » de Bruno ne suffit pas à marquer un doublon : seul un numéro déjà vu compte.
